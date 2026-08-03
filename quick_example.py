@@ -1,10 +1,12 @@
 import torch
 import torch.nn as nn
-from models.cbramod import CBraMod
+#from models.cbramod import CBraMod
+from models.eegmamba import EEGMamba
 from einops.layers.torch import Rearrange
 
 device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
-model = CBraMod().to(device)
+#model = CBraMod().to(device)
+model = EEGMamba().to(device)
 model.load_state_dict(torch.load('pretrained_weights/pretrained_weights.pth', map_location=device))
 model.proj_out = nn.Identity()
 classifier = nn.Sequential(
