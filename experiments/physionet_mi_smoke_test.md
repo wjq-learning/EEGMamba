@@ -348,3 +348,67 @@ independently and used for GPU inference.
 - The original smoke-test checkpoint was trained
   for only one epoch.
 - No additional test-set evaluation was performed.
+
+## Multiclass Evaluator Improvements and Verification
+
+Date: December 1, 2026
+
+### Implementation Changes
+
+Created finetune_evaluator_clipper.py while preserving the
+original finetune_evaluator.py.
+
+The multiclass evaluator was improved by:
+
+- Adding torch.no_grad() to prevent gradient computation.
+- Replacing squeeze() with reshape(-1) to support singleton batches.
+- Explicitly specifying class labels in the confusion matrix.
+- Preserving balanced accuracy, weighted F1, and Cohen's kappa.
+- Updating finetune_trainer_clipper.py to import the modified evaluator.
+
+The binary classification and regression methods were unchanged.
+
+### GPU Verification
+
+- Slurm job ID: 832560
+- Compute node: g050
+- GPU: NVIDIA H100 NVL
+- Job status: COMPLETED
+- Exit code: 0:0
+- Execution time: 6 seconds
+
+### Verification Results
+
+| Test | Result |
+|---|---|
+| Original and modified metric consistency | PASSED |
+| Single-sample batch handling | PASSED |
+| Independent gradient protection | PASSED |
+| Model evaluation mode | PASSED |
+| Fixed confusion matrix dimensions | PASSED |
+
+### Metric Consistency
+
+| Metric | Original | Modified |
+|---|---:|---:|
+| Balanced accuracy | 0.750000 | 0.750000 |
+| Cohen's kappa | 0.666667 | 0.666667 |
+| Weighted F1 | 0.741667 | 0.741667 |
+
+The original and modified evaluators produced identical metrics
+for the controlled comparison.
+
+### Metric Interpretation
+
+The evaluator reports balanced accuracy rather than conventional
+classification accuracy. The reported F1 score is weighted F1.
+This interpretation also applies to the earlier one-epoch smoke test.
+
+### Limitations
+
+- Verification used synthetic predictions and labels.
+- Full validation dataset metric equivalence was not tested.
+- Binary classification and regression were not runtime-tested.
+- The integrated trainer has not yet undergone GPU execution.
+- No additional test dataset evaluation was performed.
+- No training hyperparameters or model architecture were changed.

@@ -7,7 +7,7 @@ import torch
 from torch.nn import CrossEntropyLoss, BCEWithLogitsLoss, MSELoss
 from tqdm import tqdm
 
-from finetune_evaluator import Evaluator
+from finetune_evaluator_clipper import Evaluator
 
 
 class Trainer(object):
