@@ -267,3 +267,84 @@ Remaining limitations include:
   value has not been completed.
 - Channel count consistency does not independently establish
   channel identity or ordering for every raw recording.
+
+## Independent Checkpoint Reload Verification
+
+Date: December 1, 2026
+
+### Execution Environment
+
+| Parameter | Value |
+|---|---|
+| Slurm job ID | 832556 |
+| Partition | short-gpu |
+| Compute node | g050 |
+| GPU | NVIDIA H100 NVL |
+| Job status | COMPLETED |
+| Exit code | 0:0 |
+| Elapsed time | 20 seconds |
+
+### Checkpoint Information
+
+Checkpoint path:
+
+`checkpoints/physio_smoke_832524/epoch1_acc_0.53483_kappa_0.37961_f1_0.53771.pth`
+
+- Checkpoint size: 169.42 MiB.
+- Total model parameters: 44,399,047.
+- Classifier: all_patch_reps.
+- Number of output classes: 4.
+- Dropout: 0.1.
+
+### Verification Method
+
+The model architecture was reconstructed with
+use_pretrained_weights=False to verify independent
+restoration without loading the original foundation
+model weights.
+
+The saved state dictionary was loaded using
+weights_only=True and strict=True.
+
+Inference was performed in evaluation mode using
+torch.inference_mode() on the first validation batch.
+
+No additional training was performed.
+
+### Verification Results
+
+| Verification | Result |
+|---|---|
+| Model initialization | PASSED |
+| Strict checkpoint loading | PASSED |
+| Missing parameter keys | 0 |
+| Unexpected parameter keys | 0 |
+| Validation input shape | (32, 64, 4, 200) |
+| Label shape | (32,) |
+| Input dtype | torch.float32 |
+| Label dtype | torch.int64 |
+| Output shape | (32, 4) |
+| Finite logits | PASSED |
+| Valid probabilities | PASSED |
+| Four-class inference | PASSED |
+
+The saved fine-tuned checkpoint can be restored
+independently and used for GPU inference.
+
+### Reproducibility Files
+
+- verify_physio_checkpoint.py
+- verify_physio_checkpoint.slurm
+- logs/checkpoint-verify-832556.out
+
+### Limitations
+
+- Inference was verified using one validation batch
+  of 32 samples.
+- Full validation metrics were not independently
+  reproduced during this verification.
+- The checkpoint contains model weights rather than
+  a complete resumable training state.
+- The original smoke-test checkpoint was trained
+  for only one epoch.
+- No additional test-set evaluation was performed.
