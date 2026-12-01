@@ -99,8 +99,8 @@ Checkpoint size: 170 MB
 - Intended to verify pipeline functionality.
 - Not a reproduction of the published benchmark.
 - No comparison against training from scratch.
-- Subject separation defined during preprocessing but
-  not independently audited from saved LMDB keys.
+- Subject separation independently verified from all 9,837 LMDB sample keys.
+- Other potential forms of preprocessing leakage have not yet been audited.
 - Test results must not guide hyperparameter selection.
 - CLI requests four DataLoader workers, but the loader
   currently uses the default of zero workers.
@@ -116,3 +116,39 @@ Preprocessing, dataset loading, GPU training, validation,
 testing, and checkpoint generation were successful.
 
 The pipeline is ready for further controlled experiments.
+
+
+## Subject-Level Dataset Audit
+
+Audit date: December 1, 2026
+
+Status: PASSED
+
+| Split | Subjects | Samples | Min samples/subject | Max samples/subject |
+|-------|----------|---------|---------------------|---------------------|
+| Train | 70 | 6300 | 90 | 90 |
+| Validation | 19 | 1734 | 90 | 114 |
+| Test | 20 | 1803 | 72 | 114 |
+
+### Verification Results
+
+- Total unique subjects: 109
+- Total samples: 9837
+- Total unique sample keys: 9837
+- Duplicate sample keys: 0
+- Train-validation subject overlap: 0
+- Train-test subject overlap: 0
+- Validation-test subject overlap: 0
+- Expected subject assignments: PASSED
+- Expected recording runs: PASSED
+- Expected sample counts: PASSED
+
+The saved LMDB keys confirm subject-independent
+dataset separation.
+
+Variation in samples per subject in the validation
+and test splits requires further investigation.
+
+This audit verifies subject IDs and sample-key
+uniqueness, but does not rule out every possible
+form of preprocessing leakage.
