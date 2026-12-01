@@ -20,7 +20,7 @@
 - Subjects: 109
 - Raw EDF recordings: 654
 - EEG channels: 64
-- Original sampling rate: 160 Hz
+- Original sampling rates: 160 Hz (636 recordings) and 128 Hz (18 recordings)
 - Resampled frequency: 200 Hz
 - Epoch duration: 4 seconds
 - Sample shape: (64, 4, 200)
@@ -147,8 +147,123 @@ The saved LMDB keys confirm subject-independent
 dataset separation.
 
 Variation in samples per subject in the validation
-and test splits requires further investigation.
+and test splits is explained in the Raw EDF and Preprocessing Audit below.
 
 This audit verifies subject IDs and sample-key
 uniqueness, but does not rule out every possible
 form of preprocessing leakage.
+
+## Raw EDF and Preprocessing Audit
+
+Date: December 1, 2026
+
+### Recording and Annotation Verification
+
+All 654 motor imagery EDF recordings from 109 subjects
+were inspected.
+
+| Metric | Result |
+|---|---:|
+| EDF recordings inspected | 654 |
+| Raw motor imagery annotations | 9838 |
+| Processed imagery samples | 9837 |
+| Event mapping errors | 0 |
+| Channel count errors | 0 |
+| Annotation boundary warnings | 6 |
+
+All recordings used the expected annotation mapping:
+T0=1, T1=2, and T2=3.
+
+### Original Sampling Frequency
+
+The original recordings do not all have the same
+sampling frequency.
+
+- 636 recordings from 106 subjects: 160 Hz.
+- 18 recordings from 3 subjects: 128 Hz.
+- The 128 Hz subjects are S088, S092, and S100.
+- S088 belongs to validation.
+- S092 and S100 belong to testing.
+
+The preprocessing implementation resamples every
+recording to 200 Hz before epoch extraction.
+
+Resampling standardizes the input dimensions but
+does not recover frequency information absent from
+the original recordings.
+
+### Sample-Count Variation
+
+| Subject | Raw imagery events | Processed samples |
+|---|---:|---:|
+| S088 | 114 | 114 |
+| S092 | 114 | 114 |
+| S100 | 72 | 72 |
+| S104 | 88 | 87 |
+
+The remaining 105 subjects each have 90 processed
+samples.
+
+The variation primarily originates from differences
+in the original EDF annotations.
+
+### Incomplete Epoch Investigation
+
+Recording S104R08 contains 106 seconds of EEG data.
+
+The final T1 event starts at 102.500 seconds and
+requires data through 106.495 seconds to construct
+a complete four-second epoch at 200 Hz.
+
+MNE rejected this epoch with the TOO_SHORT reason.
+
+This explains the single sample-count discrepancy
+between raw imagery annotations and processed samples.
+
+### Motor Imagery Annotation Duration
+
+| Duration (seconds) | Annotation count |
+|---|---:|
+| 2.975 | 1 |
+| 4.000 | 60 |
+| 4.100 | 9393 |
+| 4.150 | 84 |
+| 5.100 | 6 |
+| 5.125 | 294 |
+| Total | 9838 |
+
+Of the 9838 raw motor imagery annotations, 9837
+have durations of at least four seconds.
+
+The only shorter annotation belongs to S104.
+Its exact correspondence with the dropped S104R08
+event has not been independently verified.
+
+These findings support retaining the original
+four-second epoch configuration.
+
+### Annotation Warnings
+
+All six recordings from S100 generated an MNE
+warning indicating that an annotation extending
+outside the recording boundary was shortened.
+
+The raw and processed imagery counts matched for
+all six recordings.
+
+### Audit Conclusion
+
+The existing dataset is retained without
+regeneration, artificial padding, or rebalancing.
+
+No obvious cross-subject preprocessing leakage
+was identified during the code review.
+
+Remaining limitations include:
+
+- Possible overlap with foundation-model pretraining data.
+- Acquisition differences between 128 Hz and 160 Hz subjects.
+- Independent verification of every saved label and signal
+  value has not been completed.
+- Channel count consistency does not independently establish
+  channel identity or ordering for every raw recording.
