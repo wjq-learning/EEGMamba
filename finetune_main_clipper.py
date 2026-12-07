@@ -55,7 +55,28 @@ def main():
                         default='pretrained_weights/pretrained_EEGMamba.pth',
                         help='foundation_dir')
 
+    parser.add_argument('--skip_test', action='store_true',
+                        help='Skip final test evaluation for PhysioNet-MI development runs')
+
+    parser.add_argument('--resume', type=str, default=None,
+                        help='Path to a resumable training checkpoint')
+
+    parser.add_argument('--stop_after_epoch', type=int, default=None,
+                        help='Stop after this completed epoch for resume testing')
+
     params = parser.parse_args()
+
+    if params.resume is not None or params.stop_after_epoch is not None:
+        if params.downstream_dataset != 'PhysioNet-MI':
+            parser.error('Resume and controlled stopping are supported only for PhysioNet-MI')
+
+    if params.epochs < 1:
+        parser.error('--epochs must be at least 1')
+
+    if params.stop_after_epoch is not None:
+        if not 1 <= params.stop_after_epoch < params.epochs:
+            parser.error('--stop_after_epoch must be between 1 and epochs - 1')
+
     print(params)
 
     setup_seed(params.seed)

@@ -1,4 +1,5 @@
 import copy
+import csv
 import os
 from timeit import default_timer as timer
 
@@ -8,6 +9,11 @@ from torch.nn import CrossEntropyLoss, BCEWithLogitsLoss, MSELoss
 from tqdm import tqdm
 
 from finetune_evaluator_clipper import Evaluator
+from training_checkpoint_clipper import (
+    atomic_torch_save,
+    capture_rng_state,
+    restore_rng_state,
+)
 
 
 class Trainer(object):
@@ -66,12 +72,238 @@ class Trainer(object):
         )
         print(self.model)
 
+    def save_metrics_csv(self, metrics_history):
+        os.makedirs(self.params.model_dir, exist_ok=True)
+
+        csv_path = os.path.join(
+            self.params.model_dir,
+            'training_metrics.csv'
+        )
+
+        temp_path = csv_path + '.tmp'
+
+        fieldnames = [
+            'epoch',
+            'training_loss',
+            'val_balanced_accuracy',
+            'val_kappa',
+            'val_weighted_f1',
+            'backbone_lr',
+            'classifier_lr',
+            'epoch_duration_seconds',
+            'is_best',
+        ]
+
+        with open(temp_path, 'w', newline='', encoding='utf-8') as file:
+            writer = csv.DictWriter(file, fieldnames=fieldnames)
+            writer.writeheader()
+            writer.writerows(metrics_history)
+
+        os.replace(temp_path, csv_path)
+
+        print('Training metrics saved to:', csv_path)
+
+    def save_training_checkpoint(
+        self,
+        completed_epoch,
+        best_epoch,
+        acc_best,
+        kappa_best,
+        f1_best,
+        cm_best,
+        metrics_history,
+    ):
+        checkpoint = {
+            'format_version': 1,
+            'epoch': completed_epoch,
+            'model_state_dict': self.model.state_dict(),
+            'optimizer_state_dict': self.optimizer.state_dict(),
+            'scheduler_state_dict': self.optimizer_scheduler.state_dict(),
+            'best_model_state_dict': self.best_model_states,
+            'best_epoch': best_epoch,
+            'best_acc': float(acc_best),
+            'best_kappa': float(kappa_best),
+            'best_f1': float(f1_best),
+            'best_cm': cm_best.tolist() if cm_best is not None else None,
+            'rng_state': capture_rng_state(),
+            'training_config': dict(vars(self.params)),
+            'batches_per_epoch': self.data_length,
+            'metrics_history': metrics_history,
+        }
+
+        checkpoint_path = os.path.join(
+            self.params.model_dir,
+            'latest_checkpoint.pth'
+        )
+
+        atomic_torch_save(checkpoint, checkpoint_path)
+
+        print('Training checkpoint saved to:', checkpoint_path)
+
+    def load_training_checkpoint(self, checkpoint_path):
+        checkpoint = torch.load(
+            checkpoint_path,
+            map_location='cpu',
+            weights_only=True,
+        )
+
+        if checkpoint.get('format_version') != 1:
+            raise ValueError('Unsupported checkpoint format')
+
+        saved_config = checkpoint['training_config']
+        current_config = vars(self.params)
+
+        ignored_fields = {
+            'resume',
+            'stop_after_epoch',
+            'skip_test',
+            'cuda',
+        }
+
+        for key, saved_value in saved_config.items():
+            if key in ignored_fields:
+                continue
+
+            if current_config.get(key) != saved_value:
+                raise ValueError(
+                    f'Configuration mismatch for {key}: '
+                    f'saved={saved_value}, '
+                    f'current={current_config.get(key)}'
+                )
+
+        if checkpoint['batches_per_epoch'] != self.data_length:
+            raise ValueError('Training batches per epoch have changed')
+
+        completed_epoch = checkpoint['epoch']
+
+        if not 1 <= completed_epoch <= self.params.epochs:
+            raise ValueError('Invalid completed epoch in checkpoint')
+
+        if not 1 <= checkpoint['best_epoch'] <= completed_epoch:
+            raise ValueError('Invalid best epoch in checkpoint')
+
+        expected_epochs = list(range(1, completed_epoch + 1))
+        recorded_epochs = [
+            row['epoch'] for row in checkpoint['metrics_history']
+        ]
+
+        if recorded_epochs != expected_epochs:
+            raise ValueError('Invalid checkpoint metrics history')
+
+        if (
+            self.params.stop_after_epoch is not None
+            and self.params.stop_after_epoch <= completed_epoch
+        ):
+            raise ValueError(
+                'Stopping epoch must be greater than completed epoch'
+            )
+
+        self.model.load_state_dict(
+            checkpoint['model_state_dict'],
+            strict=True,
+        )
+
+        self.optimizer.load_state_dict(
+            checkpoint['optimizer_state_dict']
+        )
+
+        self.optimizer_scheduler.load_state_dict(
+            checkpoint['scheduler_state_dict']
+        )
+
+        self.best_model_states = checkpoint['best_model_state_dict']
+
+        best_path = os.path.join(
+            self.params.model_dir,
+            'best_model.pth'
+        )
+
+        atomic_torch_save(self.best_model_states, best_path)
+
+        restore_rng_state(checkpoint['rng_state'])
+
+        print('Training checkpoint loaded from:', checkpoint_path)
+        print('Completed epochs:', completed_epoch)
+        print('Best validation epoch:', checkpoint['best_epoch'])
+        print('Best validation kappa:', checkpoint['best_kappa'])
+
+        return checkpoint
+
     def train_for_multiclass(self):
         f1_best = 0
         kappa_best = 0
         acc_best = 0
         cm_best = None
-        for epoch in range(self.params.epochs):
+        best_f1_epoch = 0
+        metrics_history = []
+        start_epoch = 0
+
+        if self.params.downstream_dataset == 'PhysioNet-MI':
+            resume_path = getattr(self.params, 'resume', None)
+            model_dir = self.params.model_dir
+
+            if resume_path is None:
+                if (
+                    os.path.exists(model_dir)
+                    and (
+                        not os.path.isdir(model_dir)
+                        or os.listdir(model_dir)
+                    )
+                ):
+                    raise FileExistsError(
+                        f'Experiment directory is not empty: {model_dir}. '
+                        'Use --resume or choose a new --model_dir.'
+                    )
+            else:
+                if not os.path.isfile(resume_path):
+                    raise FileNotFoundError(
+                        f'Resume checkpoint not found: {resume_path}'
+                    )
+
+                expected_path = os.path.join(
+                    model_dir, 'latest_checkpoint.pth'
+                )
+
+                if os.path.realpath(resume_path) != os.path.realpath(
+                    expected_path
+                ):
+                    raise ValueError(
+                        'Resume must use latest_checkpoint.pth '
+                        'from the current experiment directory'
+                    )
+
+        if (
+            self.params.downstream_dataset == 'PhysioNet-MI'
+            and getattr(self.params, 'resume', None) is not None
+        ):
+            checkpoint = self.load_training_checkpoint(
+                self.params.resume
+            )
+
+            start_epoch = checkpoint['epoch']
+            best_f1_epoch = checkpoint['best_epoch']
+            acc_best = checkpoint['best_acc']
+            kappa_best = checkpoint['best_kappa']
+            f1_best = checkpoint['best_f1']
+
+            cm_best = (
+                np.array(checkpoint['best_cm'])
+                if checkpoint['best_cm'] is not None
+                else None
+            )
+
+            metrics_history = checkpoint['metrics_history']
+
+            self.save_metrics_csv(metrics_history)
+
+            del checkpoint
+
+            print(
+                f'Resuming training: {start_epoch} of '
+                f'{self.params.epochs} epochs already completed'
+            )
+
+        for epoch in range(start_epoch, self.params.epochs):
             self.model.train()
             start_time = timer()
             losses = []
@@ -110,7 +342,9 @@ class Trainer(object):
                     )
                 )
                 print(cm)
-                if self.best_model_states is None or kappa > kappa_best:
+                is_best = self.best_model_states is None or kappa > kappa_best
+
+                if is_best:
                     print("kappa increasing....saving weights !! ")
                     print("Val Evaluation: acc: {:.5f}, kappa: {:.5f}, f1: {:.5f}".format(
                         acc,
@@ -123,7 +357,74 @@ class Trainer(object):
                     f1_best = f1
                     cm_best = cm
                     self.best_model_states = copy.deepcopy(self.model.state_dict())
+
+                    if self.params.downstream_dataset == 'PhysioNet-MI':
+                        os.makedirs(self.params.model_dir, exist_ok=True)
+                        best_path = os.path.join(
+                            self.params.model_dir, 'best_model.pth'
+                        )
+                        temp_path = best_path + '.tmp'
+                        torch.save(self.best_model_states, temp_path)
+                        os.replace(temp_path, best_path)
+                        print('Best model saved to:', best_path)
+
+            if self.params.downstream_dataset == 'PhysioNet-MI':
+                learning_rates = [
+                    float(group['lr'])
+                    for group in self.optimizer.param_groups
+                ]
+
+                metrics_history.append({
+                    'epoch': epoch + 1,
+                    'training_loss': float(np.mean(losses)),
+                    'val_balanced_accuracy': float(acc),
+                    'val_kappa': float(kappa),
+                    'val_weighted_f1': float(f1),
+                    'backbone_lr': learning_rates[0],
+                    'classifier_lr': learning_rates[-1],
+                    'epoch_duration_seconds': float(timer() - start_time),
+                    'is_best': bool(is_best),
+                })
+
+                self.save_training_checkpoint(
+                    completed_epoch=epoch + 1,
+                    best_epoch=best_f1_epoch,
+                    acc_best=acc_best,
+                    kappa_best=kappa_best,
+                    f1_best=f1_best,
+                    cm_best=cm_best,
+                    metrics_history=metrics_history,
+                )
+
+                self.save_metrics_csv(metrics_history)
+
+                stop_after_epoch = getattr(
+                    self.params, 'stop_after_epoch', None
+                )
+
+                if (
+                    stop_after_epoch is not None
+                    and epoch + 1 >= stop_after_epoch
+                ):
+                    print(
+                        f'Controlled stop after epoch {epoch + 1}'
+                    )
+                    print(
+                        'Training state saved successfully. '
+                        'Resume using --resume.'
+                    )
+                    print(
+                        'Final test evaluation skipped.'
+                    )
+                    return
+
         self.model.load_state_dict(self.best_model_states)
+
+        if (self.params.downstream_dataset == 'PhysioNet-MI'
+                and getattr(self.params, 'skip_test', False)):
+            print('Final test evaluation skipped.')
+            return
+
         with torch.no_grad():
             print("***************************Test************************")
             acc, kappa, f1, cm = self.test_eval.get_metrics_for_multiclass(self.model)

@@ -1,3 +1,4 @@
+import argparse
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -7,10 +8,22 @@ from models.model_for_physio import Model
 from datasets.physio_dataset_clipper import LoadDataset
 
 
-checkpoint = Path(
-    "checkpoints/physio_smoke_832524/"
-    "epoch1_acc_0.53483_kappa_0.37961_f1_0.53771.pth"
+parser = argparse.ArgumentParser(
+    description="Verify a PhysioNet-MI model checkpoint"
 )
+
+parser.add_argument(
+    "--checkpoint",
+    type=Path,
+    default=Path(
+        "checkpoints/physio_smoke_832524/"
+        "epoch1_acc_0.53483_kappa_0.37961_f1_0.53771.pth"
+    ),
+    help="Path to the model checkpoint"
+)
+
+args = parser.parse_args()
+checkpoint = args.checkpoint
 
 params = SimpleNamespace(
     cuda=0,

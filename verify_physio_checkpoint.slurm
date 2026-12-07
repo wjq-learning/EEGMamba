@@ -24,7 +24,7 @@ echo "Time: $(date)"
 
 nvidia-smi
 
-python -u verify_physio_checkpoint.py
+python -u verify_physio_checkpoint.py "$@"
 
 echo "Checkpoint verification completed"
 echo "Time: $(date)"

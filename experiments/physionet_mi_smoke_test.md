@@ -412,3 +412,133 @@ This interpretation also applies to the earlier one-epoch smoke test.
 - The integrated trainer has not yet undergone GPU execution.
 - No additional test dataset evaluation was performed.
 - No training hyperparameters or model architecture were changed.
+
+## Integrated Training Pipeline Verification
+
+Date: December 6, 2026
+
+### Implementation Changes
+
+The PhysioNet-MI training pipeline was improved by:
+
+- Saving the best model immediately when validation kappa improves.
+- Using a temporary checkpoint file and os.replace() for atomic replacement.
+- Adding the --skip_test command-line argument.
+- Allowing development experiments without final test-set evaluation.
+- Creating verify_physio_training.slurm for GPU verification.
+- Making the checkpoint verification script accept a configurable
+  checkpoint path.
+- Updating the checkpoint verification Slurm script to forward
+  command-line arguments.
+
+No model architecture or training hyperparameters were changed
+relative to the previous one-epoch smoke test.
+
+### GPU Training Verification
+
+- Slurm job ID: 842279
+- Compute node: g052
+- GPU: NVIDIA H100 NVL
+- Job status: COMPLETED
+- Exit code: 0:0
+- Total execution time: 1 minute 43 seconds
+- Training epochs: 1
+- Batch size: 32
+- Training batches: 197
+- Validation batches: 55
+- Final test evaluation: Skipped
+
+### Training and Validation Results
+
+| Metric | Previous Run (832524) | Current Run (842279) |
+|---|---:|---:|
+| Training loss | 1.24085 | 1.24085 |
+| Balanced accuracy | 0.52533 | 0.52533 |
+| Cohen's kappa | 0.36714 | 0.36714 |
+| Weighted F1 | 0.52613 | 0.52613 |
+| Training batch runtime (seconds) | 178 | 65 |
+| Total job runtime (seconds) | 197 | 103 |
+
+All reported training and validation metrics matched at the
+displayed precision. The validation confusion matrices were
+also identical.
+
+### Validation Confusion Matrix
+
+| Actual / Predicted | Class 0 | Class 1 | Class 2 | Class 3 |
+|---|---:|---:|---:|---:|
+| Class 0 | 237 | 44 | 105 | 49 |
+| Class 1 | 39 | 232 | 110 | 51 |
+| Class 2 | 63 | 67 | 251 | 53 |
+| Class 3 | 59 | 76 | 107 | 191 |
+
+### Best-Model Checkpoint Verification
+
+Checkpoint path:
+
+checkpoints/physio_training_verify_842279/best_model.pth
+
+| Verification | Result |
+|---|---|
+| Checkpoint file exists | PASSED |
+| Checkpoint size | 170 MB (du -h output) |
+| Temporary checkpoint files remaining | None |
+| CPU checkpoint deserialization | PASSED |
+| Total saved tensors | 121 |
+| Total saved elements | 44,399,047 |
+| Expected element count | PASSED |
+| Non-finite tensor values | None |
+| Final test evaluation skipped | PASSED |
+
+SHA-256 checksum:
+
+33f384d1a400b4329bbd5d2847f2d88ed70ef013af17fcab0be16616df01f3f4
+
+### Independent GPU Checkpoint Verification
+
+- Slurm job ID: 842364
+- Status at the time of documentation: PENDING
+- Requested GPU: NVIDIA H100 NVL
+- Purpose: Strict checkpoint loading and validation inference
+
+Results will be documented after the job completes.
+
+### Reproducibility Files
+
+- finetune_main_clipper.py
+- finetune_trainer_clipper.py
+- finetune_evaluator_clipper.py
+- verify_physio_training.slurm
+- verify_physio_checkpoint.py
+- verify_physio_checkpoint.slurm
+- logs/training-verify-842279.out
+
+### Limitations
+
+- Training verification was limited to one epoch and one seed.
+- Matching reported metrics do not establish bitwise reproducibility.
+- Runtime improvements cannot be attributed solely to code changes
+  because the experiments used different compute nodes.
+- Multi-epoch best-model checkpoint replacement remains untested.
+- The checkpoint contains model weights only, not a complete
+  resumable training state.
+- Independent GPU verification of the new checkpoint is pending.
+- No additional test-set evaluation was performed.
+
+## Subsequent Checkpoint and Reproducibility Investigation
+
+The limitations listed above reflect the earlier stage
+of the investigation.
+
+Independent GPU checkpoint verification was subsequently
+completed successfully under Slurm job 842364.
+
+The training pipeline was also extended to support complete
+resumable training checkpoints, and four-epoch uninterrupted
+and resumed training experiments were completed.
+
+Detailed implementation, verification, numerical analysis,
+preliminary findings and remaining limitations are documented
+in:
+
+[PhysioNet-MI Training Reproducibility Analysis](physionet_mi_reproducibility_analysis.md)
