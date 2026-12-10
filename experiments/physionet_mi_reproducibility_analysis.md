@@ -70,12 +70,26 @@ Three training experiments were designed.
 |---|---|---|
 | A | Four uninterrupted epochs | Completed |
 | B | Two epochs, controlled stop, resume through epoch four | Completed |
-| C | Independent four-epoch uninterrupted repeat | Pending |
+| C | Independent four-epoch uninterrupted repeat | Completed |
 
-Experiments A and B were executed under Slurm job 842428
-on an NVIDIA H100 NVL GPU.
+Experiments A and B were executed under Slurm job 842428.
+Experiment C was completed under Slurm job 844002 as an
+independent uninterrupted control.
 
-Experiment C was submitted as Slurm job 844002.
+| Environment | Experiments A and B | Experiment C |
+|---|---|---|
+| Slurm job | 842428 | 844002 |
+| Compute node | g050 | g052 |
+| GPU | NVIDIA H100 NVL | NVIDIA H100 NVL |
+| GPU memory (MiB) | 95,830 | 95,830 |
+| NVIDIA driver | 610.43.02 | 610.43.02 |
+| CUDA UMD version | 13.3 | 13.3 |
+
+The recorded GPU hardware specifications and driver versions
+matched, although different physical compute nodes were used.
+
+The CUDA UMD version reported by nvidia-smi should not be
+interpreted as the CUDA build version of PyTorch.
 
 ### Training Configuration
 
@@ -102,8 +116,13 @@ resumption.
 
 ## 5. Training Results
 
-Experiments A and B produced matching validation metrics
-at every completed epoch.
+Experiments A, B and C produced identical recorded validation
+balanced accuracy, Cohen's kappa and weighted F1 at every
+completed epoch. Their recorded validation confusion matrices
+and learning rate histories also matched.
+
+The following table presents the shared validation results,
+rounded to five decimal places.
 
 | Epoch | Balanced Accuracy | Cohen's Kappa | Weighted F1 |
 |---:|---:|---:|---:|
@@ -112,11 +131,26 @@ at every completed epoch.
 | 3 | 0.54030 | 0.38714 | 0.53878 |
 | 4 | 0.53454 | 0.37945 | 0.53347 |
 
-Both experiments selected epoch 3 as the best model
+All three experiments selected epoch 3 as the best model
 according to validation Cohen's kappa.
 
-Small training loss differences were observed, including
-before the controlled interruption of Experiment B.
+### Training Loss Comparison
+
+| Epoch | Experiment A | Experiment B | Experiment C |
+|---:|---:|---:|---:|
+| 1 | 1.236563802 | 1.236563563 | 1.236563921 |
+| 2 | 0.930496752 | 0.930498004 | 0.930497527 |
+| 3 | 0.712395072 | 0.712396383 | 0.712397516 |
+| 4 | 0.540868461 | 0.540869176 | 0.540870726 |
+
+Training losses are rounded to nine decimal places.
+
+Small training loss differences were observed across all
+three experiments, including before the controlled
+interruption of Experiment B.
+
+Numerical variation was therefore observed even between
+independent uninterrupted training runs.
 
 Matching aggregate validation metrics do not establish
 identical model parameters or individual predictions.
@@ -159,8 +193,24 @@ Numerical tolerances:
 - Absolute tolerance: 1e-7.
 
 For floating-point tensors, numerical closeness is evaluated
-using torch.isclose with Experiment B as the reference
-for the A versus B comparison.
+using torch.isclose with the following reference checkpoints.
+
+| Comparison | Compared checkpoint | Reference checkpoint |
+|---|---|---|
+| A versus B | A | B |
+| A versus C | A | C |
+| B versus C | B | C |
+
+The tensor tolerance criterion is:
+
+    abs(a - b) <= atol + rtol * abs(b)
+
+Exact matches are included in the within-tolerance count.
+Within-tolerance and outside-tolerance counts together
+account for all analyzed floating-point values.
+
+Scalar floating-point metadata is compared using
+math.isclose, which uses a different tolerance formula.
 
 The analyzer calculates:
 
@@ -175,6 +225,25 @@ The analyzer calculates:
 
 Non-floating tensors and other checkpoint structures
 are compared separately.
+
+Architecture-level statistics are calculated by grouping
+named model tensors into backbone and classifier components.
+
+The aggregation uses:
+
+- Total values: sum of individual tensor value counts.
+- Mean absolute difference: sum of absolute differences
+  divided by the total number of values.
+- RMSE: square root of the sum of squared differences
+  divided by the total number of values.
+- Maximum absolute difference: maximum across grouped tensors.
+
+This parameter-weighted aggregation avoids assigning equal
+weight to tensors with substantially different sizes.
+
+Optimizer states are excluded from architecture-level
+aggregation because their parameter identifiers have not
+been mapped to named model parameters.
 
 The analyzer generates three CSV reports:
 
@@ -206,7 +275,9 @@ Six synthetic integration test groups also passed:
 The synthetic tests were executed through temporary
 Python test commands.
 
-## 9. Experiment A versus B Numerical Results
+## 9. Three-Way Numerical Analysis Results
+
+### Experiment A versus B
 
 CPU analysis job: 844035.
 
@@ -237,12 +308,125 @@ predefined tolerances.
 The remaining seven selected checkpoint components
 passed comparison.
 
+### Experiment A versus C
+
+CPU analysis job: 851048.
+
+A total of 602 floating-point tensors were analyzed.
+No additional comparison issues were reported within
+the selected checkpoint fields.
+
+| Metric | Final Model | Optimizer | Best Model |
+|---|---:|---:|---:|
+| Floating-point tensors | 121 | 360 | 121 |
+| Tensors with differences | 120 | 240 | 120 |
+| Tensors outside tolerance | 100 | 86 | 101 |
+| Total values | 44,399,047 | 88,797,814 | 44,399,047 |
+| Exact matches | 595,642 | 31,180 | 603,081 |
+| Within tolerance | 9,909,550 | 88,783,377 | 9,970,366 |
+| Outside tolerance | 34,489,497 | 14,437 | 34,428,681 |
+| Exact match percentage | 1.341565 | 0.035113 | 1.358320 |
+| Within tolerance percentage | 22.319285 | 99.983742 | 22.456261 |
+| Outside tolerance percentage | 77.680715 | 0.016258 | 77.543739 |
+| Maximum absolute difference | 5.328585e-4 | 8.221716e-6 | 5.327994e-4 |
+| Mean absolute difference | 6.716216e-7 | 5.525864e-10 | 6.667559e-7 |
+| RMSE | 1.041078e-6 | 5.687364e-9 | 1.034683e-6 |
+
+Numerical equivalence was not achieved despite both
+experiments using uninterrupted training.
+
+The remaining seven selected checkpoint components
+passed comparison.
+
+### Experiment B versus C
+
+CPU analysis job: 851055.
+
+A total of 602 floating-point tensors were analyzed.
+No additional comparison issues were reported within
+the selected checkpoint fields.
+
+| Metric | Final Model | Optimizer | Best Model |
+|---|---:|---:|---:|
+| Floating-point tensors | 121 | 360 | 121 |
+| Tensors with differences | 120 | 240 | 120 |
+| Tensors outside tolerance | 98 | 85 | 96 |
+| Total values | 44,399,047 | 88,797,814 | 44,399,047 |
+| Exact matches | 600,029 | 29,139 | 608,259 |
+| Within tolerance | 10,130,366 | 88,781,064 | 10,238,885 |
+| Outside tolerance | 34,268,681 | 16,750 | 34,160,162 |
+| Exact match percentage | 1.351446 | 0.032815 | 1.369982 |
+| Within tolerance percentage | 22.816629 | 99.981137 | 23.061047 |
+| Outside tolerance percentage | 77.183371 | 0.018863 | 76.938953 |
+| Maximum absolute difference | 5.331910e-4 | 1.470558e-5 | 5.332287e-4 |
+| Mean absolute difference | 6.475118e-7 | 6.161289e-10 | 6.405111e-7 |
+| RMSE | 1.023934e-6 | 6.131970e-9 | 1.015525e-6 |
+
+Numerical equivalence was not achieved under the
+predefined tolerances.
+
+The remaining seven selected checkpoint components
+passed comparison.
+
+### Cross-Experiment Interpretation
+
+All three pairwise comparisons reported numerical
+differences in the final model, optimizer and best model.
+
+| Checkpoint component | A versus B | A versus C | B versus C |
+|---|---|---|---|
+| model_state_dict | FAIL | FAIL | FAIL |
+| optimizer_state_dict | FAIL | FAIL | FAIL |
+| best_model_state_dict | FAIL | FAIL | FAIL |
+| scheduler_state_dict | PASS | PASS | PASS |
+| best_epoch | PASS | PASS | PASS |
+| best_acc | PASS | PASS | PASS |
+| best_kappa | PASS | PASS | PASS |
+| best_f1 | PASS | PASS | PASS |
+| best_cm | PASS | PASS | PASS |
+| rng_state | PASS | PASS | PASS |
+
+The independent uninterrupted comparison (A versus C)
+exhibited approximately 6.36 percent greater final-model
+mean absolute difference than the uninterrupted versus
+resumed comparison (A versus B).
+
+For the best model, the corresponding increase was
+approximately 6.42 percent.
+
+The numerical differences observed after checkpoint
+resumption were therefore comparable in magnitude to
+those observed between independent uninterrupted runs.
+
+However, one independent repeat is insufficient to
+establish that checkpoint resumption introduces no
+additional numerical variation.
+
+The experiments also do not isolate the effects of
+GPU nondeterminism or different physical compute nodes.
+
+Across all three comparisons, 1,806 floating-point
+tensor comparisons were performed, representing
+602 tensors per checkpoint pair.
+
+For checkpoint components without analyzed floating-point
+tensors, percentage statistics are not meaningful.
+Their comparison status is determined by the applicable
+structural and metadata checks.
+
 ## 10. Backbone versus Classifier Analysis
 
 All 121 floating-point tensors in each model state
 were assigned to either the backbone or classifier.
 
+This analysis was performed for the final and best
+model states across all three checkpoint comparisons.
+
+All six architecture-level consistency checks passed.
 No unclassified tensors remained.
+
+The backbone contains 115 tensors, while the classifier
+contains six tensors.
 
 ### Parameter Distribution
 
@@ -252,7 +436,7 @@ No unclassified tensors remained.
 | Classifier | 41,121,804 | 92.62 |
 | Total | 44,399,047 | 100.00 |
 
-### Final Model (Epoch 4)
+### Experiment A versus B: Final Model (Epoch 4)
 
 | Metric | Backbone | Classifier |
 |---|---:|---:|
@@ -264,7 +448,7 @@ No unclassified tensors remained.
 | RMSE | 3.119764e-7 | 1.049901e-6 |
 | Maximum absolute difference | 1.644064e-5 | 4.471606e-4 |
 
-### Best Model (Epoch 3)
+### Experiment A versus B: Best Model (Epoch 3)
 
 | Metric | Backbone | Classifier |
 |---|---:|---:|
@@ -275,151 +459,567 @@ No unclassified tensors remained.
 | RMSE | 3.094348e-7 | 1.041451e-6 |
 | Maximum absolute difference | 1.612026e-5 | 4.474251e-4 |
 
-The final classifier exhibited approximately 4.22 times
-the mean absolute difference of the backbone.
+For A versus B, the final classifier exhibited
+approximately 4.22 times the mean absolute difference
+of the backbone.
 
 Its outside-tolerance rate was approximately 5.40 times
 that of the backbone.
 
+### Experiment A versus C: Final Model (Epoch 4)
+
+| Metric | Backbone | Classifier |
+|---|---:|---:|
+| Total tensors | 115 | 6 |
+| Exact match percentage | 17.830902 | 0.027431 |
+| Within tolerance percentage | 83.186264 | 17.468431 |
+| Outside tolerance percentage | 16.813736 | 82.531569 |
+| Mean absolute difference | 1.759484e-7 | 7.111247e-7 |
+| RMSE | 3.893432e-7 | 1.076170e-6 |
+| Maximum absolute difference | 4.702527e-5 | 5.328585e-4 |
+
+### Experiment A versus C: Best Model (Epoch 3)
+
+| Metric | Backbone | Classifier |
+|---|---:|---:|
+| Exact match percentage | 18.056519 | 0.027540 |
+| Within tolerance percentage | 83.567499 | 17.585941 |
+| Outside tolerance percentage | 16.432501 | 82.414059 |
+| Mean absolute difference | 1.731177e-7 | 7.060969e-7 |
+| RMSE | 3.871715e-7 | 1.069553e-6 |
+| Maximum absolute difference | 4.611164e-5 | 5.327994e-4 |
+
+### Experiment B versus C: Final Model (Epoch 4)
+
+| Metric | Backbone | Classifier |
+|---|---:|---:|
+| Total tensors | 115 | 6 |
+| Exact match percentage | 17.959822 | 0.027825 |
+| Within tolerance percentage | 84.367592 | 17.911264 |
+| Outside tolerance percentage | 15.632408 | 82.088736 |
+| Mean absolute difference | 1.670001e-7 | 6.858066e-7 |
+| RMSE | 4.146259e-7 | 1.057496e-6 |
+| Maximum absolute difference | 6.346591e-5 | 5.331910e-4 |
+
+### Experiment B versus C: Best Model (Epoch 3)
+
+| Metric | Backbone | Classifier |
+|---|---:|---:|
+| Exact match percentage | 18.203258 | 0.028437 |
+| Within tolerance percentage | 84.855594 | 18.136269 |
+| Outside tolerance percentage | 15.144406 | 81.863731 |
+| Mean absolute difference | 1.630330e-7 | 6.785642e-7 |
+| RMSE | 4.103013e-7 | 1.048839e-6 |
+| Maximum absolute difference | 6.223191e-5 | 5.332287e-4 |
+
+### Cross-Experiment Architecture Comparison
+
+| Comparison | Model state | Classifier-to-backbone MAE ratio |
+|---|---|---:|
+| A versus B | Final | 4.22 |
+| A versus B | Best | 4.26 |
+| A versus C | Final | 4.04 |
+| A versus C | Best | 4.08 |
+| B versus C | Final | 4.11 |
+| B versus C | Best | 4.16 |
+
+Across all six comparisons, the classifier exhibited:
+
+- Greater mean absolute differences.
+- Greater root mean squared errors.
+- Greater maximum absolute differences.
+- Higher proportions of values outside tolerance.
+
+The classifier contains approximately 12.55 times as
+many parameters as the backbone.
+
+However, the higher parameter-weighted mean absolute
+difference indicates that the observed architectural
+difference is not limited to the classifier having
+more parameters.
+
+Parameter magnitudes, initialization, architectural
+operations and different learning rates may influence
+these observations.
+
+The classifier initially uses a learning rate five
+times that of the backbone under the current
+multi-learning-rate configuration.
+
+These findings establish a consistent empirical
+pattern across the observed experiments, but do not
+establish classifier size as the cause of the
+numerical differences.
+
 ## 11. Dominant Weight Tensor
 
-The tensor with the largest maximum absolute difference
-was classifier.1.weight.
+The tensor classifier.1.weight consistently exhibited
+the largest maximum absolute difference in all six
+model-state comparisons.
+
+### Tensor Architecture
+
+The current classification head maps 51,200 flattened
+features to 800 hidden units, followed by layers mapping
+800 to 200 and 200 to four output classes.
 
 | Measurement | Value |
 |---|---:|
+| Input features | 51,200 |
+| Output features | 800 |
 | Total weights | 40,960,000 |
-| Weights outside tolerance | 33,516,497 |
-| Outside tolerance percentage | 81.8274 |
-| Maximum absolute difference | 4.471606e-4 |
-| Mean absolute difference | 6.701732e-7 |
-| RMSE | 1.050089e-6 |
+| Percentage of complete model parameters | 92.25 |
+| Percentage of classifier parameters | 99.61 |
 
-This tensor contains approximately 92.25 percent of
-the complete model parameters.
+### Cross-Experiment Tensor Results
 
-It accounts for approximately 98.29 percent of all
-final-model values exceeding numerical tolerance.
+| Comparison | Model state | Outside tolerance | Outside tolerance (%) | Maximum absolute difference | MAE | RMSE | Contribution to model outside tolerance (%) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| A versus B | Final | 33,516,497 | 81.827385 | 4.471606e-04 | 6.701732e-07 | 1.050089e-06 | 98.287496 |
+| A versus B | Best | 33,494,850 | 81.774536 | 4.474251e-04 | 6.650542e-07 | 1.041664e-06 | 98.324403 |
+| A versus C | Final | 33,854,459 | 82.652488 | 5.328585e-04 | 7.124160e-07 | 1.077049e-06 | 98.158750 |
+| A versus C | Best | 33,808,671 | 82.540701 | 5.327994e-04 | 7.074248e-07 | 1.070452e-06 | 98.199147 |
+| B versus C | Final | 33,669,729 | 82.201487 | 5.331910e-04 | 6.869111e-07 | 1.057990e-06 | 98.252188 |
+| B versus C | Best | 33,579,344 | 81.980820 | 5.332287e-04 | 6.796978e-07 | 1.049352e-06 | 98.299721 |
 
-These findings motivate investigation of a more compact
-classification head but do not establish that reducing
-classifier size will improve numerical reproducibility.
+All six tensor comparisons contained 40,960,000 values.
+
+The contribution percentage is calculated by dividing
+the tensor's outside-tolerance count by the corresponding
+complete model state's outside-tolerance count.
+
+Across the six comparisons, this single tensor accounted
+for between 98.16 and
+98.32 percent of all model-state
+values exceeding numerical tolerance.
+
+Its maximum absolute difference matched the corresponding
+complete model state's maximum absolute difference in
+every comparison.
+
+These observations identify classifier.1.weight as the
+dominant contributor to the total number of model values
+outside numerical tolerance.
+
+However, its large contribution is partly explained by
+its exceptionally large parameter count.
+
+These findings motivate investigation of more compact
+classification heads but do not establish that reducing
+classifier size will improve numerical reproducibility
+or preserve classification performance.
 
 ## 12. Computational Resource Consumption
 
-| Resource | Measurement |
-|---|---|
-| Slurm job ID | 844035 |
-| Partition | short-cpu |
-| Compute node | c001 |
-| Allocated CPU cores | 4 |
-| Allocated memory | 32 GiB |
-| Peak reported memory | 4163904 KiB |
-| Approximate peak memory | 3.97 GiB |
-| Execution time | 23 seconds |
-| Slurm state | FAILED |
-| Exit code | 1:0 |
+All three comprehensive checkpoint comparisons were
+performed using CPU-only Slurm jobs.
 
-The FAILED state resulted from detected numerical
-differences rather than an observed execution crash.
+### Slurm Resource Measurements
 
-All three CSV reports were generated successfully.
+| Resource | A versus B | A versus C | B versus C |
+|---|---:|---:|---:|
+| Slurm job ID | 844035 | 851048 | 851055 |
+| Partition | short-cpu | short-cpu | short-cpu |
+| Compute node | c001 | c001 | c001 |
+| Allocated CPU cores | 4 | 4 | 4 |
+| Requested memory | 32 GiB | 32 GiB | 32 GiB |
+| Reported batch MaxRSS (KiB) | 4,163,904 | 3,995,156 | 3,249,392 |
+| Approximate MaxRSS (GiB) | 3.97 | 3.81 | 3.10 |
+| Execution time (seconds) | 23 | 90 | 74 |
+| Slurm state | FAILED | FAILED | FAILED |
+| Exit code | 1:0 | 1:0 | 1:0 |
 
-| Report | Data rows | Total lines |
-|---|---:|---:|
-| tensor_differences.csv | 602 | 603 |
-| component_summary.csv | 10 | 11 |
-| comparison_issues.csv | 0 | 1 |
+All three jobs returned exit code 1 because numerical
+equivalence was not achieved under the predefined
+tolerances.
 
-## 13. Preliminary Findings
+The FAILED states therefore reflect the numerical
+comparison outcome rather than an observed execution
+crash.
 
-- Complete training checkpoint resumption was demonstrated.
-- Experiments A and B completed four training epochs.
-- Validation performance metrics matched across both runs.
+All expected CSV reports were generated successfully.
+
+### Report Completeness
+
+The line counts of all nine CSV reports were verified
+using the wc -l command.
+
+| Report | A versus B | A versus C | B versus C |
+|---|---:|---:|---:|
+| tensor_differences.csv | 603 | 603 | 603 |
+| component_summary.csv | 11 | 11 | 11 |
+| comparison_issues.csv | 1 | 1 | 1 |
+| Total lines | 615 | 615 | 615 |
+
+Each CSV report contains one header line.
+
+Across the three comparisons, the reports contain:
+
+- 1,806 floating-point tensor comparison records.
+- 30 checkpoint component summary records.
+- Zero additional comparison issue records.
+- Nine CSV files containing 1,845 total lines,
+  including headers.
+
+The absence of additional comparison issue records
+does not establish floating-point numerical equivalence.
+
+### Resource Utilization Observations
+
+The reported batch MaxRSS measurements ranged from
+approximately 3.10 to 3.97 GiB, compared with a
+requested memory allocation of 32 GiB per job.
+
+These measurements suggest that smaller memory
+allocations may be sufficient for future comparisons
+of checkpoints with similar characteristics.
+
+However, Slurm MaxRSS is a reported accounting
+measurement and does not necessarily capture every
+transient memory allocation or aggregate job memory peak.
+
+A smaller memory allocation has not been tested.
+The existing resource configuration remains unchanged.
+
+The observed execution times ranged from 23 to 90
+seconds. These measurements do not constitute a
+controlled performance benchmark.
+
+Potential influences include filesystem caching,
+storage access, system load and differences in
+execution conditions.
+
+## 13. Consolidated Experimental Findings
+
+### Checkpoint Resumption
+
+- Functional training checkpoint resumption was demonstrated.
+- Experiment B successfully resumed after epoch 2 and
+  completed the remaining two epochs.
+- All three experiments completed four training epochs.
+- Scheduler state, best-epoch selection, best validation
+  metrics, best confusion matrix and recorded RNG state
+  passed all three comprehensive checkpoint comparisons.
+
+### Validation Performance
+
+- All three experiments produced identical recorded
+  validation balanced accuracy, Cohen's kappa and
+  weighted F1 scores across all four epochs.
+- Recorded validation confusion matrices also matched.
+- All three experiments selected epoch 3 as the best
+  model based on validation Cohen's kappa.
+- Training losses differed slightly across the runs.
+
+Agreement in aggregate validation metrics does not
+establish identical predictions or model parameters.
+
+### Numerical Reproducibility
+
 - Exact parameter reproducibility was not achieved.
-- Numerical equivalence within the predefined tolerances
-  was not achieved.
-- The classification head contains most model parameters
-  and exhibits greater observed numerical differences
-  than the backbone.
-- Training loss differences existed before checkpoint
-  resumption, suggesting that ordinary run-to-run
-  variation may contribute to the observed differences.
+- Numerical equivalence under the predefined tolerances
+  was not achieved in any of the three comparisons.
+- Final model, optimizer and best model states failed
+  numerical comparison in all three checkpoint pairs.
+- The remaining seven selected checkpoint components
+  passed comparison.
+- No additional structural or metadata comparison
+  issues were reported by the comprehensive analyzer.
 
-The cause of the numerical differences has not been
-established.
+Numerical differences were observed before checkpoint
+resumption and between independent uninterrupted runs.
+
+The independent uninterrupted comparison exhibited
+approximately 6.36 percent greater final-model MAE
+and 6.42 percent greater best-model MAE than the
+uninterrupted versus resumed comparison.
+
+These observations indicate that numerical variation
+is not exclusive to checkpoint resumption.
+
+However, the experiments do not establish that
+checkpoint resumption introduces no additional
+numerical variation.
+
+### Architectural Findings
+
+- The backbone contains 3,277,243 parameters,
+  representing approximately 7.38 percent of the model.
+- The classifier contains 41,121,804 parameters,
+  representing approximately 92.62 percent of the model.
+- Across all six model-state comparisons, classifier
+  MAE was approximately 4.04 to 4.26 times greater
+  than backbone MAE.
+- The classifier consistently exhibited greater RMSE,
+  maximum absolute differences and outside-tolerance
+  percentages than the backbone.
+- The tensor classifier.1.weight contains 40,960,000
+  weights, approximately 92.25 percent of all model
+  parameters.
+- This tensor accounted for approximately 98.16 to
+  98.32 percent of model-state values outside tolerance.
+
+These findings motivate investigation of more compact
+classification heads.
+
+They do not establish classifier size as the cause
+of numerical differences or demonstrate that a
+smaller classifier would improve reproducibility.
+
+### Overall Conclusion
+
+Functional checkpoint resumption and agreement in
+recorded validation performance were demonstrated
+under the investigated training configuration.
+
+Exact and tolerance-based checkpoint numerical
+reproducibility were not demonstrated.
+
+The independent uninterrupted experiment provides
+evidence that ordinary run-to-run numerical variation
+may contribute to the differences observed after
+checkpoint resumption.
+
+The underlying cause of the numerical variation
+remains unconfirmed.
 
 ## 14. Limitations
 
-- The investigation uses one dataset and one random seed.
+### Experimental Scope
+
+- The investigation uses one downstream dataset
+  and one random seed.
 - Training was limited to four epochs.
-- Experiment C remains pending at the time of documentation.
-- GPU numerical nondeterminism is a hypothesis, not a
-  confirmed explanation.
-- Aggregate validation metric agreement does not establish
-  prediction-level equivalence.
-- Parameter magnitudes and learning rate differences may
-  influence backbone versus classifier comparisons.
-- Optimizer parameter identifiers have not been mapped
-  to named model parameters.
-- The analyzer compares selected checkpoint fields rather
-  than every possible checkpoint entry.
-- Synthetic tests have not been consolidated into a
-  reusable automated test suite.
-- Output directory protection does not guarantee safety
-  against concurrent writers.
+- Only three training runs were investigated.
+- The three pairwise comparisons are not statistically
+  independent because they share training runs.
+- Only one additional independent uninterrupted
+  experiment was performed.
 - No additional test-set evaluation was performed.
 
-## 15. Pending Experiments
+### Numerical Reproducibility
 
-After Experiment C completes:
+- Experiments A and B ran on compute node g050,
+  while Experiment C ran on g052.
+- The same reported GPU model and driver version do
+  not guarantee identical execution conditions.
+- Execution-time software package versions were
+  not independently recorded for every training run.
+- GPU numerical nondeterminism remains a hypothesis,
+  not a confirmed explanation.
+- The experiment design does not isolate the numerical
+  effect of checkpoint resumption from ordinary
+  run-to-run variation.
+- Aggregate validation metric agreement does not
+  establish prediction-level or logit-level equivalence.
+- Numerical conclusions depend on the selected
+  absolute and relative tolerances.
 
-1. Verify successful completion of all four epochs.
-2. Compare validation histories across A, B and C.
-3. Perform comprehensive A versus C checkpoint analysis.
-4. Perform comprehensive B versus C checkpoint analysis.
-5. Compare backbone and classifier statistics.
-6. Investigate whether resumed training differences are
-   comparable to independent uninterrupted-run variation.
+### Architectural Analysis
 
-Additional independent repetitions may be necessary
-before drawing causal conclusions.
+- Parameter magnitudes, initialization, architectural
+  operations and learning rates may influence
+  backbone versus classifier comparisons.
+- The classifier and backbone use different initial
+  learning rates.
+- A causal relationship between classifier size
+  and numerical variation has not been established.
+- Alternative classification heads have not yet
+  been implemented or evaluated.
+
+### Implementation and Verification
+
+- Optimizer parameter identifiers have not been
+  mapped to named model parameters.
+- The analyzer compares selected checkpoint fields
+  rather than every possible checkpoint entry.
+- Floating-point tensor and scalar comparisons use
+  different tolerance formulas.
+- Synthetic tests have not been consolidated into
+  a reusable automated test suite.
+- Output directory protection does not guarantee
+  safety against concurrent writers.
+- Reported Slurm MaxRSS does not necessarily capture
+  every transient or aggregate memory peak.
+- Resource measurements were not collected as part
+  of a controlled performance benchmark.
+
+## 15. Future Research Directions
+
+The following experiments are proposed future work.
+They have not yet been completed.
+
+### 15.1. Controlled Checkpoint Reproducibility
+
+1. Perform additional independent uninterrupted
+   and resumed training repetitions.
+2. Repeat experiments across multiple random seeds.
+3. Control GPU model, physical compute node and
+   software environment where practical.
+4. Record software versions and deterministic
+   execution settings for every experiment.
+5. Investigate continuation from a shared checkpoint
+   to better isolate checkpoint restoration effects.
+6. Compare validation predictions and logits in
+   addition to aggregate performance metrics.
+7. Investigate sensitivity to numerical tolerances.
+
+### 15.2. Lightweight Classification Heads
+
+Investigate alternative classification heads that
+reduce the parameter count associated with the
+current flattened representation.
+
+Potential approaches include:
+
+- Mean pooling followed by a compact classifier.
+- Temporal or spatial pooling.
+- Learnable attention-based pooling.
+- Smaller fully connected classification layers.
+
+Compare candidate architectures using:
+
+- Total and trainable parameter counts.
+- Balanced accuracy.
+- Cohen's kappa.
+- Weighted F1 score.
+- Training and inference resource requirements.
+- Numerical reproducibility across repeated runs.
+
+The objective is to determine whether more compact
+classification heads can reduce computational costs
+while maintaining acceptable classification performance.
+
+Any effect on numerical reproducibility must be
+established experimentally.
+
+### 15.3. Extended Training Baselines
+
+1. Establish a longer-training baseline using the
+   existing EEGMamba architecture.
+2. Repeat the baseline across multiple random seeds.
+3. Preserve subject-independent training, validation
+   and test partitions.
+4. Use validation performance for model selection.
+5. Reserve the held-out test partition for evaluation
+   under a predefined experimental protocol.
+
+### 15.4. Data-Efficient Transfer Learning
+
+Potential investigations include:
+
+- Pretrained versus randomly initialized models.
+- Frozen versus fully fine-tuned backbones.
+- Parameter-efficient fine-tuning approaches.
+- Reduced numbers of training subjects.
+
+These experiments should use consistent evaluation
+protocols and controlled comparisons.
+
+### 15.5. Engineering Improvements
+
+- Consolidate synthetic verification tests into
+  a reusable automated test suite.
+- Map optimizer state identifiers to named model
+  parameters.
+- Improve checkpoint and report provenance tracking.
+- Investigate stronger output directory safeguards.
+- Evaluate smaller CPU memory allocations for
+  checkpoint analysis jobs.
+
+These research directions are motivated by the
+current experimental findings but require additional
+implementation, verification and evaluation.
 
 ## 16. Reproducibility Files
 
-Implementation and verification:
+All paths below are relative to the EEGMamba repository
+root unless otherwise specified.
 
-- finetune_main_clipper.py
-- finetune_trainer_clipper.py
-- training_checkpoint_clipper.py
-- verify_training_checkpoint_cpu.py
-- verify_physio_training.slurm
-- verify_physio_checkpoint.py
-- verify_physio_checkpoint.slurm
-- verify_physio_resume.slurm
-- verify_physio_repeat.slurm
-- compare_training_checkpoints.py
-- analyze_checkpoint_differences.py
-- analyze_physio_checkpoints.slurm
+### Implementation and Verification
 
-Experiment A checkpoint:
+- `finetune_main_clipper.py`
+- `finetune_trainer_clipper.py`
+- `training_checkpoint_clipper.py`
+- `verify_training_checkpoint_cpu.py`
+- `verify_physio_training.slurm`
+- `verify_physio_checkpoint.py`
+- `verify_physio_checkpoint.slurm`
+- `verify_physio_resume.slurm`
+- `verify_physio_repeat.slurm`
+- `compare_training_checkpoints.py`
+- `analyze_checkpoint_differences.py`
+- `analyze_physio_checkpoints.slurm`
+- `analyze_physio_pair.slurm`
 
-checkpoints/physio_resume_verify_842428/uninterrupted/latest_checkpoint.pth
+### Training Experiment Artifacts
 
-Experiment B checkpoint:
+#### Experiment A
 
-checkpoints/physio_resume_verify_842428/resumed/latest_checkpoint.pth
+- `checkpoints/physio_resume_verify_842428/uninterrupted/latest_checkpoint.pth`
+- `checkpoints/physio_resume_verify_842428/uninterrupted/best_model.pth`
+- `checkpoints/physio_resume_verify_842428/uninterrupted/training_metrics.csv`
 
-Numerical analysis reports:
+#### Experiment B
 
-checkpoints/physio_resume_verify_842428/analysis_844035/A_vs_B/
+- `checkpoints/physio_resume_verify_842428/resumed/latest_checkpoint.pth`
+- `checkpoints/physio_resume_verify_842428/resumed/best_model.pth`
+- `checkpoints/physio_resume_verify_842428/resumed/training_metrics.csv`
 
-Relevant logs:
+#### Experiment C
 
-- logs/resume-verify-842428.out
-- logs/checkpoint-analysis-844035.out
-- logs/repeat-verify-844002.out (pending)
+- `checkpoints/physio_repeat_verify_844002/uninterrupted/latest_checkpoint.pth`
+- `checkpoints/physio_repeat_verify_844002/uninterrupted/best_model.pth`
+- `checkpoints/physio_repeat_verify_844002/uninterrupted/training_metrics.csv`
 
-Previous research documentation:
+### Numerical Analysis Reports
 
-experiments/physionet_mi_smoke_test.md
+#### A versus B
+
+- `checkpoints/physio_resume_verify_842428/analysis_844035/A_vs_B/tensor_differences.csv`
+- `checkpoints/physio_resume_verify_842428/analysis_844035/A_vs_B/component_summary.csv`
+- `checkpoints/physio_resume_verify_842428/analysis_844035/A_vs_B/comparison_issues.csv`
+
+#### A versus C
+
+- `checkpoints/pair_analysis_851048/A_vs_C/tensor_differences.csv`
+- `checkpoints/pair_analysis_851048/A_vs_C/component_summary.csv`
+- `checkpoints/pair_analysis_851048/A_vs_C/comparison_issues.csv`
+
+#### B versus C
+
+- `checkpoints/pair_analysis_851055/B_vs_C/tensor_differences.csv`
+- `checkpoints/pair_analysis_851055/B_vs_C/component_summary.csv`
+- `checkpoints/pair_analysis_851055/B_vs_C/comparison_issues.csv`
+
+### Relevant Slurm Logs
+
+- `logs/resume-verify-842428.out`
+- `logs/repeat-verify-844002.out`
+- `logs/checkpoint-analysis-844035.out`
+- `logs/pair-analysis-851048.out`
+- `logs/pair-analysis-851055.out`
+
+### Previous Research Documentation
+
+- `experiments/physionet_mi_smoke_test.md`
+
+### Artifact Availability
+
+Checkpoint files, generated numerical reports and
+Slurm logs are stored in the Clipper working
+environment.
+
+The checkpoints and logs directories are excluded
+from Git version control under the current repository
+configuration.
+
+Consequently, cloning the repository alone does not
+retrieve these generated experimental artifacts.
+
+The implementation scripts and research documentation
+provide the procedures and references needed to
+reproduce the experiments.
+
+The existence of all files referenced in this section
+was checked before the documentation was updated.
